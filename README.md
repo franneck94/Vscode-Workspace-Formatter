@@ -60,6 +60,8 @@ For example, if you want to skip formatting for javascript files in your workspa
 - ⚙️ Glob pattern to exclude from the folder selection (defaults to ["\*\*\/build", "\*\*/node_modules", "\*\*/.\*", "\*\*/.vscode"])
 - ⚙️ Whether to save the currently formatted file (defaults to true)
 - ⚙️ Whether to close the currently formatted file. Only used (defaults to true)
+- ⚙️ Whether to skip files ignored by .gitignore (`useGitignore`, defaults to true)
+- ⚙️ Whether to organize imports before formatting (`organizeImports`, defaults to false)
 
 ## Release Notes
 

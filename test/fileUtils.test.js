@@ -51,6 +51,10 @@ try {
     'src/out/p.js',
   ]);
   assert.deepStrictEqual(collect('out'), []);
+  assert.strictEqual(
+    collectFiles(root, root, [], [], false).length,
+    all.length + 1, // plus .gitignore
+  );
 
   write('.gitignore', '*\n!*/\n!*.c\n');
   assert.deepStrictEqual(collect(), ['a.c', 'src/deep/c.c']);

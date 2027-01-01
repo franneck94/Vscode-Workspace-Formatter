@@ -9,6 +9,10 @@
 - **Bugfix**: "Run" works in multi root workspaces
 - **Bugfix**: "Format Directory" no longer crashes without a selection
 - **Bugfix**: Files with unsaved changes are no longer closed
+- **Bugfix**: Closing closes the formatted file's tab, not the active editor
+- **Bugfix**: A cancelled or failed save stops the whole run
+- **Feature**: Option `useGitignore` (default: true)
+- **Feature**: Option `organizeImports` (default: false)
 - **Info**: A message shows how many files were processed and how many failed
 - **Info**: Patterns without "/" match file and folder names, patterns with "/" match the path relative to the workspace folder
 

@@ -105,6 +105,18 @@
           "default": true,
           "description": "Whether to close the currently formatted file.",
           "scope": "resource"
+        },
+        "Workspace_Formatter.useGitignore": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether to skip files ignored by .gitignore.",
+          "scope": "resource"
+        },
+        "Workspace_Formatter.organizeImports": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether to run Organize Imports before formatting.",
+          "scope": "resource"
         }
       }
     }

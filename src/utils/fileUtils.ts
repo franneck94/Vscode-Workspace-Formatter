@@ -49,9 +49,11 @@ export function collectFiles(
   root: string,
   includePattern: string[],
   excludePattern: string[],
+  useGitignore = true,
 ) {
   const files: string[] = [];
   const relative = (target: string) => toPosix(path.relative(root, target));
+  const gitignoreOf = (dir: string) => (useGitignore ? readGitignore(dir) : []);
 
   const isSkipped = (target: string, isDirectory: boolean, rules: Rules[]) => {
     const relativePath = relative(target);
@@ -65,7 +67,7 @@ export function collectFiles(
   };
 
   const walk = (dir: string, parentRules: Rules[]) => {
-    const rules = [...parentRules, ...readGitignore(dir)];
+    const rules = [...parentRules, ...gitignoreOf(dir)];
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -90,7 +92,7 @@ export function collectFiles(
   let rules: Rules[] = [];
 
   for (const [i, segment] of segments.entries()) {
-    rules = [...rules, ...readGitignore(current)];
+    rules = [...rules, ...gitignoreOf(current)];
     current = path.join(current, segment);
     const isLast = i === segments.length - 1;
     if (isSkipped(current, !isLast || isDirectory, rules)) return files;

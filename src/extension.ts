@@ -11,7 +11,12 @@ const DEFAULT_EXCLUDE_PATTERN = [
 ];
 const DEFAULT_INCLUDE_PATTERN = ['*'];
 
-type Job = { file: string; save: boolean; close: boolean };
+type Job = {
+  file: string;
+  organizeImports: boolean;
+  save: boolean;
+  close: boolean;
+};
 
 export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(
@@ -47,6 +52,7 @@ function getJobs(uri: vscode.Uri): Job[] {
     .getConfiguration('files', folder.uri)
     .get<Record<string, unknown>>('exclude', {});
 
+  const organizeImports = settings.get('organizeImports', false);
   const save = settings.get('saveAfterFormat', true);
   const close = settings.get('closeAfterSave', true);
 
@@ -58,16 +64,18 @@ function getJobs(uri: vscode.Uri): Job[] {
       ...settings.get('excludePattern', DEFAULT_EXCLUDE_PATTERN),
       ...Object.keys(filesExclude).filter((key) => filesExclude[key] === true),
     ],
-  ).map((file) => ({ file, save, close }));
+    settings.get('useGitignore', true),
+  ).map((file) => ({ file, organizeImports, save, close }));
 }
 
-function getOpenTabs() {
-  const tabs = vscode.window.tabGroups.all.flatMap((group) => group.tabs);
-  return new Set(
-    tabs.map((tab) =>
-      tab.input instanceof vscode.TabInputText ? tab.input.uri.toString() : '',
-    ),
-  );
+function getTabs() {
+  return vscode.window.tabGroups.all.flatMap((group) => group.tabs);
+}
+
+function getTabUri(tab: vscode.Tab) {
+  return tab.input instanceof vscode.TabInputText
+    ? tab.input.uri.toString()
+    : undefined;
 }
 
 async function formatAll(uris: vscode.Uri[]) {
@@ -88,7 +96,7 @@ async function formatAll(uris: vscode.Uri[]) {
     return;
   }
 
-  const openTabs = getOpenTabs();
+  const openTabs = new Set(getTabs().map(getTabUri).filter(Boolean) as string[]);
 
   await vscode.window.withProgress(
     {
@@ -109,7 +117,13 @@ async function formatAll(uris: vscode.Uri[]) {
         });
 
         try {
-          await formatFile(job, openTabs);
+          if (!(await formatFile(job, openTabs))) {
+            // The user cancelled the save dialog, or saving is not possible
+            vscode.window.showWarningMessage(
+              `Workspace Formatter: Stopped, ${job.file} was not saved.`,
+            );
+            return;
+          }
           done++;
         } catch (error) {
           failed++;
@@ -125,24 +139,27 @@ async function formatAll(uris: vscode.Uri[]) {
   );
 }
 
+// Returns false if the file could not be saved
 async function formatFile(job: Job, openTabs: Set<string>) {
   const document = await vscode.workspace.openTextDocument(job.file);
   await vscode.window.showTextDocument(document, {
     preserveFocus: false,
     preview: true,
   });
+  if (job.organizeImports) {
+    await vscode.commands.executeCommand('editor.action.organizeImports');
+  }
   await vscode.commands.executeCommand('editor.action.formatDocument');
 
-  if (job.save && document.isDirty && !(await document.save())) {
-    throw new Error('Saving failed');
-  }
+  if (job.save && document.isDirty && !(await document.save())) return false;
 
   // Keep tabs which were open before and files with unsaved changes
-  if (
-    job.close &&
-    !document.isDirty &&
-    !openTabs.has(document.uri.toString())
-  ) {
-    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+  const uri = document.uri.toString();
+  if (job.close && !document.isDirty && !openTabs.has(uri)) {
+    // Close this file's tab, the active editor may have changed meanwhile
+    const tab = getTabs().find((tab) => getTabUri(tab) === uri);
+    if (tab) await vscode.window.tabGroups.close(tab, true);
   }
+
+  return true;
 }

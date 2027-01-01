@@ -44,7 +44,9 @@ For example, if you only want to format typescript files in your workspace, you 
 ### Exclude Folders for Selection
 
 You can add glob patterns to exclude folder and file names.  
-Per default, all folders and files starting with a *"."* are excluded, also all directories that are called *build*.
+Per default, all folders and files starting with a *"."* are excluded, also all directories that are called *build* or *node_modules*.
+Files ignored by *.gitignore* or *files.exclude* are skipped, too.
+Patterns without *"/"* match file and folder names, patterns with *"/"* match the path relative to the workspace folder.
 
 For example, if you want to skip formatting for javascript files in your workspace, you could add the following glob pattern:
 
@@ -55,7 +57,7 @@ For example, if you want to skip formatting for javascript files in your workspa
 ### Extension Settings
 
 - ⚙️ Glob pattern to include from the folder selection (defaults to ["\*"])
-- ⚙️ Glob pattern to exclude from the folder selection (defaults to ["\*\*\/build", "\*\*/.\*", "\*\*/.vscode"])
+- ⚙️ Glob pattern to exclude from the folder selection (defaults to ["\*\*\/build", "\*\*/node_modules", "\*\*/.\*", "\*\*/.vscode"])
 - ⚙️ Whether to save the currently formatted file (defaults to true)
 - ⚙️ Whether to close the currently formatted file. Only used (defaults to true)
 

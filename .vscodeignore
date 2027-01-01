@@ -11,3 +11,6 @@ src/
 .prettierrc.json
 tsconfig.json
 webpack.config.js
+out/
+.github/
+test.tsconfig.json

@@ -1,238 +1,103 @@
 import * as fs from 'fs';
+import ignore from 'ignore';
 import * as minimatch from 'minimatch';
 import * as path from 'path';
-import * as vscode from 'vscode';
 
-export function replaceBackslashes(text: string) {
+type Rules = { dir: string; matcher: ReturnType<typeof ignore> };
+
+export function toPosix(text: string) {
   return text.replace(/\\/g, '/');
 }
 
-// Function to check if a file is ignored by .gitignore
-export function isIgnoredByGitignore(filePath: string, rootDir: string): boolean {
+// Patterns without "/" match the name, all others the workspace relative path
+export function matchesAny(relativePath: string, patterns: string[]) {
+  const name = path.posix.basename(relativePath);
+
+  return patterns.some((pattern) => {
+    const glob = pattern.replace(/^(\.?\/)+|\/+$/g, '');
+    const target = glob.includes('/') ? relativePath : name;
+    return minimatch(target, glob, { dot: true });
+  });
+}
+
+function readGitignore(dir: string): Rules[] {
   try {
-    // Normalize paths for consistent comparison
-    filePath = replaceBackslashes(filePath);
-    rootDir = replaceBackslashes(rootDir);
+    const content = fs.readFileSync(path.join(dir, '.gitignore'), 'utf8');
+    return [{ dir, matcher: ignore().add(content) }];
+  } catch {
+    return [];
+  }
+}
 
-    // Find all .gitignore files from the file path up to the root directory
-    const gitignoreFiles: string[] = [];
-    let currentDir = path.dirname(filePath);
+// Rules are ordered from the root downwards, so the deepest match wins
+function isGitignored(target: string, isDirectory: boolean, rules: Rules[]) {
+  let ignored = false;
 
-    // Add root .gitignore first (if it exists)
-    const rootGitignore = path.join(rootDir, '.gitignore');
-    if (fs.existsSync(rootGitignore)) {
-      gitignoreFiles.push(rootGitignore);
-    }
-
-    // Then add all parent directory .gitignore files
-    while (currentDir.startsWith(rootDir)) {
-      const gitignorePath = path.join(currentDir, '.gitignore');
-      if (fs.existsSync(gitignorePath) && gitignorePath !== rootGitignore) {
-        gitignoreFiles.push(gitignorePath);
-      }
-      // Move up one directory
-      const parentDir = path.dirname(currentDir);
-      if (parentDir === currentDir) {
-        break; // Prevent infinite loop at root
-      }
-      currentDir = parentDir;
-    }
-
-    // Check each .gitignore file, starting from the closest one (reverse order)
-    for (const gitignorePath of gitignoreFiles.reverse()) {
-      try {
-        const content = fs.readFileSync(gitignorePath, 'utf8');
-        const patterns = parseGitignoreContent(content);
-        const gitignoreDir = path.dirname(gitignorePath);
-        const relativePath = path.relative(gitignoreDir, filePath);
-        const normalizedPath = replaceBackslashes(relativePath);
-
-        console.log(`Checking if ${normalizedPath} matches patterns in ${gitignorePath}`);
-
-        for (const pattern of patterns) {
-          if (minimatch(normalizedPath, pattern, { dot: true })) {
-            console.log(`File ${filePath} is ignored by pattern ${pattern} in ${gitignorePath}`);
-            return true;
-          }
-        }
-      } catch (error) {
-        console.error(`Error reading .gitignore file: ${gitignorePath}`, error);
-      }
-    }
-  } catch (error) {
-    console.error(`Error checking .gitignore for ${filePath}:`, error);
+  for (const { dir, matcher } of rules) {
+    const relativePath = toPosix(path.relative(dir, target));
+    const result = matcher.test(isDirectory ? `${relativePath}/` : relativePath);
+    if (result.ignored) ignored = true;
+    if (result.unignored) ignored = false;
   }
 
-  return false;
+  return ignored;
 }
 
-// Parse .gitignore content into an array of patterns
-function parseGitignoreContent(content: string): string[] {
-  return content
-    .split('\n')
-    .map(line => line.trim())
-    .filter(line => line && !line.startsWith('#')) // Remove empty lines and comments
-    .map(pattern => {
-      // Handle negated patterns (those starting with !)
-      if (pattern.startsWith('!')) {
-        // For now, we'll just skip negated patterns as they're more complex to handle
-        // In a full implementation, we would need to track both included and excluded files
-        return ''; // Skip this pattern
-      }
-
-      // Handle directory patterns (ending with /)
-      if (pattern.endsWith('/')) {
-        return pattern + '**'; // Match all files under this directory
-      }
-
-      // Handle patterns with wildcards
-      if (pattern.includes('*')) {
-        return pattern; // Already a glob pattern
-      }
-
-      // For simple patterns without wildcards, match both the file and any directories with that name
-      if (!pattern.includes('/')) {
-        return `{${pattern},${pattern}/**}`; // Match file or directory
-      }
-
-      return pattern;
-    })
-    .filter(pattern => pattern !== ''); // Remove any skipped patterns
-}
-
-export function getDirectoriesRecursive(
-  dir: fs.PathLike,
+// Collect all files to format at or below "start", which is inside "root"
+export function collectFiles(
+  start: string,
+  root: string,
   includePattern: string[],
   excludePattern: string[],
 ) {
-  const directories = foldersInDir(dir, includePattern, excludePattern);
+  const files: string[] = [];
+  const relative = (target: string) => toPosix(path.relative(root, target));
 
-  if (directories.length === 0) return;
-
-  directories.forEach((dir) =>
-    getDirectoriesRecursive(
-      dir,
-      includePattern,
-      excludePattern,
-    )?.forEach((newDir) => directories.push(newDir)),
-  );
-
-  return directories;
-}
-
-export function readDir(dir: string | fs.PathLike) {
-  try {
-    return fs.readdirSync(dir, { withFileTypes: true });
-  } catch (err) {
-    return undefined;
-  }
-}
-
-export function filesInDir(
-  dir: string,
-  includePattern: string[],
-  excludePattern: string[],
-) {
-  const fileDirents = readDir(dir);
-
-  if (!fileDirents) return [];
-
-  let files = fileDirents
-    .filter((file) => file.isFile())
-    .map((file) => replaceBackslashes(file.name));
-
-  if (files.length === 0) return [];
-
-  if (includePattern.length > 0) {
-    files = includePatternFromList(includePattern, files, false);
-  }
-
-  if (excludePattern.length > 0) {
-    files = excludePatternFromList(excludePattern, files, false);
-  }
-
-  if (files.length > 0) {
-    files = files.map((file: string) =>
-      replaceBackslashes(path.join(dir, file)),
+  const isSkipped = (target: string, isDirectory: boolean, rules: Rules[]) => {
+    const relativePath = relative(target);
+    if (matchesAny(relativePath, excludePattern)) return true;
+    if (isGitignored(target, isDirectory, rules)) return true;
+    return (
+      !isDirectory &&
+      includePattern.length > 0 &&
+      !matchesAny(relativePath, includePattern)
     );
+  };
+
+  const walk = (dir: string, parentRules: Rules[]) => {
+    const rules = [...parentRules, ...readGitignore(dir)];
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+
+    for (const entry of entries) {
+      const target = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!isSkipped(target, true, rules)) walk(target, rules);
+      } else if (entry.isFile() && !isSkipped(target, false, rules)) {
+        files.push(target);
+      }
+    }
+  };
+
+  // Apply excludes and .gitignore files on the way from the root to "start"
+  const isDirectory = fs.statSync(start).isDirectory();
+  const segments = relative(start).split('/').filter(Boolean);
+  let current = root;
+  let rules: Rules[] = [];
+
+  for (const [i, segment] of segments.entries()) {
+    rules = [...rules, ...readGitignore(current)];
+    current = path.join(current, segment);
+    const isLast = i === segments.length - 1;
+    if (isSkipped(current, !isLast || isDirectory, rules)) return files;
   }
 
-  // Filter out files that are ignored by .gitignore
-  const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '';
-  if (workspaceRoot) {
-    files = files.filter(file => !isIgnoredByGitignore(file, workspaceRoot));
-  }
+  if (isDirectory) walk(current, rules);
+  else files.push(current);
 
   return files;
-}
-
-export function includePatternFromList(
-  excludeSearch: string[],
-  stringList: string[],
-  isFolders: boolean = true,
-) {
-  let result: string[] = [];
-
-  for (const pattern of excludeSearch) {
-    if (isFolders && pattern.includes('/')) {
-      result.push(...stringList.filter((str) => minimatch(str, pattern)));
-    } else if (!isFolders) {
-      result.push(...stringList.filter((str) => minimatch(str, pattern)));
-    }
-  }
-
-  if (isFolders && result.length === 0) {
-    result = stringList;
-  }
-
-  return result;
-}
-
-export function excludePatternFromList(
-  excludeSearch: string[],
-  stringList: string[],
-  isFolders: boolean = true,
-) {
-  for (const pattern of excludeSearch) {
-    if (isFolders && pattern.includes('/')) {
-      stringList = stringList.filter((str) => !minimatch(str, pattern));
-    } else if (!isFolders && !pattern.includes('/')) {
-      stringList = stringList.filter((str) => !minimatch(str, pattern));
-    }
-  }
-
-  return stringList;
-}
-
-export function foldersInDir(
-  dir: fs.PathLike,
-  includePattern: string[],
-  excludePattern: string[],
-) {
-  const fileDirents = readDir(dir);
-
-  if (!fileDirents) return [];
-
-  const folders = fileDirents.filter((folder) => folder.isDirectory());
-  let folderNames = folders.map((folder) =>
-    replaceBackslashes(path.join(dir.toString(), folder.name)),
-  );
-
-  if (folderNames.length === 0) return [];
-
-  if (includePattern.length > 0) {
-    folderNames = includePatternFromList(includePattern, folderNames, true);
-  }
-
-  if (excludePattern.length > 0) {
-    folderNames = excludePatternFromList(excludePattern, folderNames, true);
-  }
-
-  // Filter out folders that are ignored by .gitignore
-  const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '';
-  if (workspaceRoot) {
-    folderNames = folderNames.filter(folder => !isIgnoredByGitignore(folder, workspaceRoot));
-  }
-
-  return folderNames;
 }

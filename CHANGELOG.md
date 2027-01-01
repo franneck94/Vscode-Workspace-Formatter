@@ -1,5 +1,17 @@
 # Pro Formatter Change Log
 
+## Version 1.3.0: January 1, 2027
+
+- **Bugfix**: .gitignore rules now work like in git (negations, nested and root anchored patterns)
+- **Bugfix**: Exclude patterns containing "/" now apply to files
+- **Bugfix**: node_modules is excluded by default
+- **Bugfix**: "files.exclude" is respected
+- **Bugfix**: "Run" works in multi root workspaces
+- **Bugfix**: "Format Directory" no longer crashes without a selection
+- **Bugfix**: Files with unsaved changes are no longer closed
+- **Info**: A message shows how many files were processed and how many failed
+- **Info**: Patterns without "/" match file and folder names, patterns with "/" match the path relative to the workspace folder
+
 ## Version 1.2.0: May 25, 2025
 
 - **Bugfix**: Dont close pinned tabs
